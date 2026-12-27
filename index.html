@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pink Tab Rest Timer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@700&family=Poppins:wght@400;600&display=swap">
+<style>
+:root{--bg:transparent;--case:#f9c3d2;--edge:#eea4ba;--lcd:#fff3f6;--ink:#4a2432;--btn:#fff;--accent:#b83e7c;--on:#fff}
+[data-theme=dark]{--bg:#191919;--case:#5a2741;--edge:#7c3a5c;--lcd:#27121d;--ink:#ffc4d8;--btn:#3b1a2b;--accent:#f27aab;--on:#27121d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Poppins,sans-serif;color:var(--ink);display:flex;justify-content:center;padding:10px}
+main{width:100%;max-width:340px;background:var(--case);border:2px solid var(--edge);border-radius:26px;padding:14px}
+header{display:flex;justify-content:space-between;align-items:center;margin:0 4px 8px;font-size:13px;font-weight:600}
+.lcd{background:var(--lcd);border:3px solid var(--edge);border-radius:14px;text-align:center;padding:4px 14px 12px}
+#time{font:700 72px/1.25 Nunito,Poppins,sans-serif;font-variant-numeric:tabular-nums}
+#msg{font-size:12px;min-height:18px;margin-bottom:6px}
+.track{height:12px;border-radius:3px;overflow:hidden;border:1px solid var(--edge)}
+#fill{height:100%;width:100%;background:repeating-linear-gradient(90deg,rgba(232,73,111,.45) 0 6px,transparent 6px 12px),repeating-linear-gradient(0deg,rgba(232,73,111,.45) 0 6px,#fbd0dc 6px 12px)}
+.row{display:flex;gap:6px;margin-top:8px}
+button{flex:1;font:600 13px Poppins,sans-serif;color:var(--ink);background:var(--btn);border:1px solid var(--edge);border-radius:12px;min-height:40px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button[aria-pressed=true],#go{background:var(--accent);color:var(--on)}
+#go{flex:2}
+#theme{flex:none;min-height:30px;padding:0 10px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+  <header><span>🎀 Rest timer</span><button id="theme" type="button">Dark</button></header>
+  <div class="lcd">
+    <div id="time" role="timer">01:00</div>
+    <div id="msg" aria-live="polite">Ready when you are ♡</div>
+    <div class="track"><div id="fill"></div></div>
+  </div>
+  <div class="row" id="presets">
+    <button type="button" data-s="30">30s</button>
+    <button type="button" data-s="60" aria-pressed="true">60s</button>
+    <button type="button" data-s="90">90s</button>
+    <button type="button" data-s="120">2 min</button>
+  </div>
+  <div class="row">
+    <button type="button" id="minus">−15s</button>
+    <button type="button" id="go">Start</button>
+    <button type="button" id="plus">+15s</button>
+    <button type="button" id="reset">Reset</button>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const presets = [...document.querySelectorAll('[data-s]')];
+let total = 60, left = 60000, end = 0, tick = null, audio;
+
+function load(k){ try { return localStorage.getItem(k); } catch (e) { return null; } }
+function save(k, v){ try { localStorage.setItem(k, v); } catch (e) {} }
+
+function theme(t){
+  document.documentElement.dataset.theme = t;
+  $('theme').textContent = t === 'dark' ? 'Light' : 'Dark';
+}
+const asked = new URLSearchParams(location.search).get('theme');
+theme(asked || load('pt-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('theme').onclick = () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  theme(t); save('pt-theme', t);
+};
+
+function draw(){
+  const s = Math.ceil(left / 1000);
+  $('time').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  $('fill').style.width = Math.min(100, left / (total * 1000) * 100) + '%';
+}
+function stop(){ clearInterval(tick); tick = null; }
+function set(sec){
+  stop();
+  total = sec; left = sec * 1000;
+  presets.forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === sec));
+  $('go').textContent = 'Start';
+  $('msg').textContent = 'Ready when you are ♡';
+  draw();
+}
+function beep(){
+  if (!audio) return;
+  [0, .25, .5].forEach((d, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
+    o.frequency.value = 660 + i * 110;
+    g.gain.setValueAtTime(.2, t);
+    g.gain.exponentialRampToValueAtTime(.001, t + .2);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + .2);
+  });
+}
+function run(){
+  left = Math.max(0, end - Date.now());
+  draw();
+  if (!left) {
+    stop(); beep();
+    $('go').textContent = 'Start';
+    $('msg').textContent = 'Rest done, next set! ✨';
+  }
+}
+$('go').onclick = () => {
+  if (tick) { run(); stop(); $('go').textContent = 'Resume'; $('msg').textContent = 'Paused'; return; }
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+  if (!left) left = total * 1000;
+  end = Date.now() + left;
+  tick = setInterval(run, 200);
+  $('go').textContent = 'Pause';
+  $('msg').textContent = 'Breathe…';
+};
+function nudge(sec){
+  left = Math.max(0, left + sec * 1000);
+  total = Math.max(total, Math.ceil(left / 1000));
+  if (tick) { end = Date.now() + left; run(); } else draw();
+}
+$('minus').onclick = () => nudge(-15);
+$('plus').onclick = () => nudge(15);
+$('reset').onclick = () => set(total);
+presets.forEach(b => b.onclick = () => set(+b.dataset.s));
+draw();
+</script>
+</body>
+</html>
